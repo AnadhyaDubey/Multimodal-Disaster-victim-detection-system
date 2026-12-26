@@ -31,7 +31,7 @@ import numpy as np
 import joblib
 from sklearn.linear_model import LogisticRegression
 
-FEATURES = ["final_confidence", "time_buried_minutes", "accessibility"]
+FEATURES = ["occlusion", "audio_confidence", "visual_confidence"]
 
 
 def _feature_vector(victim):
