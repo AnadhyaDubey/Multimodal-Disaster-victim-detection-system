@@ -297,10 +297,18 @@ def run_occlusion_detection(image, model=None, conf=0.10, imgsz=MODEL_IMG_SIZE):
 
 
 # ---------------------------------------------------------------------------
-# AUDIO DISTRESS DETECTION PLACEHOLDER (Module 1 — audio branch)
-# Swap once the real classifier from module1_rgb_occlusion/audio/ is wired in.
+# AUDIO DISTRESS DETECTION (Module 1 — audio branch)
+# Uses the trained SVM from module1_rgb_occlusion/audio/.
 # Classes match the trained classifier: noise, voice, tap.
 # ---------------------------------------------------------------------------
+
+import os
+import sys
+import tempfile
+
+_AUDIO_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                          "module1_rgb_occlusion", "audio")
+_AUDIO_CACHE = {}
 
 AUDIO_CLASSES = ["noise", "voice", "tap"]
 # Rough distress weighting per class — voice/tap (a call for help, knocking/
@@ -308,25 +316,50 @@ AUDIO_CLASSES = ["noise", "voice", "tap"]
 AUDIO_DISTRESS_WEIGHT = {"noise": 0.20, "voice": 0.75, "tap": 0.60}
 
 
+def _load_audio_classifier():
+    """Loads the trained SVM, scaler and feature extractor once (cached)."""
+    if "clf" not in _AUDIO_CACHE:
+        import joblib
+        if _AUDIO_DIR not in sys.path:
+            sys.path.insert(0, _AUDIO_DIR)
+        from feature_extraction import extract_features_from_file
+        model = joblib.load(os.path.join(_AUDIO_DIR, "tap_classifier.joblib"))
+        scaler = joblib.load(os.path.join(_AUDIO_DIR, "feature_scaler.joblib"))
+        _AUDIO_CACHE["clf"] = (model, scaler, extract_features_from_file)
+    return _AUDIO_CACHE["clf"]
+
+
 def run_audio_distress_detection(audio_bytes=None):
     """
-    Classify a short audio clip into noise / voice / tap and derive a
-    0-1 distress score from it. Returns None if no audio was provided.
-    Currently a placeholder — replace with the real trained audio
-    classifier once it's wired in from module1_rgb_occlusion/audio/.
+    Classifies a short audio clip into noise / voice / tap with the trained
+    SVM (module1_rgb_occlusion/audio) and derives a 0-1 distress score from
+    the predicted class. Returns None if no audio was given or the
+    classifier could not be loaded or run.
     """
     if audio_bytes is None:
         return None
+    try:
+        model, scaler, extract = _load_audio_classifier()
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+            tmp.write(audio_bytes)
+            path = tmp.name
+        try:
+            feats = extract(path, feature_type="statistical")
+        finally:
+            os.remove(path)
+        x = scaler.transform([feats])
+        idx = int(model.predict(x)[0])
+        confidence = round(float(model.predict_proba(x)[0][idx]), 2)
+    except Exception as e:
+        print("Audio classifier unavailable:", e)
+        return None
 
-    predicted_class = random.choice(AUDIO_CLASSES)
-    confidence = round(random.uniform(0.75, 0.96), 2)
-    distress_score = AUDIO_DISTRESS_WEIGHT[predicted_class]
-
+    predicted_class = AUDIO_CLASSES[idx]
     return {
         "class": predicted_class,
         "confidence": confidence,
-        "distress_score": distress_score,
-        "is_placeholder": True,
+        "distress_score": AUDIO_DISTRESS_WEIGHT[predicted_class],
+        "is_placeholder": False,
     }
 
 

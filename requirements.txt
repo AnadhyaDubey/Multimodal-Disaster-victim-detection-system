@@ -6,3 +6,7 @@ requests
 streamlit
 streamlit-folium
 ultralytics
+librosa
+scikit-learn==1.7.2
+joblib
+numpy
